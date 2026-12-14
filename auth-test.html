@@ -1,0 +1,51 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>認証方式の検証</title>
+</head>
+<body>
+  <h2>GitHub Pages・GAS間の通信検証</h2>
+
+  <button id="testButton">GASとの通信を開始</button>
+
+  <p id="status">まだ通信していません。</p>
+
+  <script>
+    const GAS_URL =
+      "https://script.google.com/a/macros/neg.edu.pref.shizuoka.jp/s/AKfycbz3PLry8t8NCCjOAMgkzARjuJZ206CjNg40XFd6qNPLBtCljDthGn5q_22joibtJUGo7g/exec?action=authTest";
+
+    let testWindow = null;
+
+    document.getElementById("testButton").addEventListener("click", function() {
+      document.getElementById("status").textContent =
+        "GASの画面を開いています...";
+
+      // ボタン操作中に別ウィンドウを開く
+      testWindow = window.open(GAS_URL, "_blank");
+
+      if (!testWindow) {
+        document.getElementById("status").textContent =
+          "別ウィンドウを開けませんでした。ポップアップ設定を確認してください。";
+        return;
+      }
+
+      // GASからの結果を受信
+      window.addEventListener("message", function(event) {
+        if (event.source !== testWindow) {
+          return;
+        }
+
+        if (!event.data || event.data.type !== "AUTH_TEST_RESULT") {
+          return;
+        }
+
+        document.getElementById("status").textContent =
+          "GitHub Pagesで結果を受信しました：" + event.data.result;
+      });
+    });
+  </script>
+</body>
+</html>
