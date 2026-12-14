@@ -1,0 +1,60 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>認証結果の受け取り</title>
+</head>
+<body>
+  <h2>認証結果の受け取り</h2>
+  <p id="status">結果を受け取っています...</p>
+
+  <script>
+    const status = document.getElementById("status");
+
+    try {
+      const params = new URLSearchParams(
+        window.location.hash.substring(1)
+      );
+
+      const requestId = params.get("requestId");
+      const success = params.get("success") === "1";
+      const number = params.get("number");
+
+      if (!requestId) {
+        throw new Error("要求IDがありません。");
+      }
+
+      const result = {
+        requestId: requestId,
+        success: success,
+        number: number,
+        receivedAt: Date.now()
+      };
+
+      localStorage.setItem(
+        "attendance_auth_result",
+        JSON.stringify(result)
+      );
+
+      status.textContent =
+        "認証結果を保存しました。";
+
+      // スクリプトから開かれたウィンドウなら閉じる
+      window.close();
+
+      setTimeout(function() {
+        if (!window.closed) {
+          status.textContent =
+            "結果を保存しました。この画面は閉じてください。";
+        }
+      }, 500);
+
+    } catch (error) {
+      status.textContent =
+        "受け取りに失敗しました：" + error.message;
+    }
+  </script>
+</body>
+</html>
