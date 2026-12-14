@@ -5,40 +5,137 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>出勤記録アプリ</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    body {
+      font-family: sans-serif;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 20px;
+      text-align: center;
+    }
+
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 14px;
+      margin: 8px 0;
+      font-size: 16px;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.4;
+    }
+
+    .screen {
+      display: none;
+    }
+
+    .screen.active {
+      display: block;
+    }
+
+    #reader {
+      width: 100%;
+      margin: 20px auto;
+    }
+
+    #message, #scannerMessage, #result {
+      line-height: 1.6;
+    }
+  </style>
 </head>
+
 <body>
-  <h1>出勤記録アプリ</h1>
-  <p id="message">認識文字列を入力してください。</p>
 
-  <form id="authForm">
-    <input
-      type="password"
-      id="recognitionString"
-      placeholder="認識文字列"
-      autocomplete="off"
-      required
-    >
-    <button type="submit">認証</button>
-  </form>
+  <!-- 認証画面 -->
+  <section id="authScreen" class="screen active">
+    <h1>出勤記録アプリ</h1>
+    <p id="authMessage">認識文字列を入力してください。</p>
 
-  <p id="result"></p>
+    <form id="authForm">
+      <input
+        type="password"
+        id="recognitionString"
+        placeholder="認識文字列"
+        autocomplete="off"
+        required
+      >
+      <button type="submit">認証</button>
+    </form>
+
+    <p id="result"></p>
+  </section>
+
+  <!-- メイン画面 -->
+  <section id="mainScreen" class="screen">
+    <h1>出勤記録アプリ</h1>
+    <p id="message">QRコードを読み取ってください。</p>
+    <button id="openScannerButton">
+      QRコード読み取り画面へ
+    </button>
+  </section>
+
+  <!-- QR読み取り画面 -->
+  <section id="scannerScreen" class="screen">
+    <h1>QRコード読み取り</h1>
+
+    <div id="reader"></div>
+
+    <p id="scannerMessage">
+      QRコードを読み取ってください。
+    </p>
+
+    <button id="attendanceButton" disabled>
+      出勤する
+    </button>
+
+    <p>30秒以内に読み取ってください。</p>
+  </section>
 
   <script>
     const GAS_URL =
       "https://script.google.com/a/macros/neg.edu.pref.shizuoka.jp/s/AKfycbyg84RARz7LBq-3hRfV_J10E6S-mcF6oMsWoZSBb_Jb-hqXAteWmD6WuUE571biPPz9tw/exec";
 
-    const recognitionInput =
-      document.getElementById("recognitionString");
-    const authForm =
-      document.getElementById("authForm");
-    const result =
-      document.getElementById("result");
-    const message =
-      document.getElementById("message");
+    const QR_LIBRARY_AVAILABLE =
+      typeof Html5Qrcode !== "undefined";
 
+    const authScreen = document.getElementById("authScreen");
+    const mainScreen = document.getElementById("mainScreen");
+    const scannerScreen = document.getElementById("scannerScreen");
+
+    const authForm = document.getElementById("authForm");
+    const recognitionInput = document.getElementById("recognitionString");
+    const authMessage = document.getElementById("authMessage");
+    const result = document.getElementById("result");
+    const message = document.getElementById("message");
+    const scannerMessage = document.getElementById("scannerMessage");
+    const attendanceButton = document.getElementById("attendanceButton");
+
+    let currentRecognitionString = "";
+    let currentQr = "";
     let authenticationPending = false;
-    let scriptElement = null;
-    let timeoutId = null;
+    let qrChecking = false;
+    let scanner = null;
+    let scannerRunning = false;
+    let scannerTimer = null;
+    let callbackCounter = 0;
+
+    // 画面切り替え
+    function showScreen(screen) {
+      document.querySelectorAll(".screen").forEach(item => {
+        item.classList.remove("active");
+      });
+
+      screen.classList.add("active");
+    }
 
     // SHA-256でハッシュ化
     async function hashRecognitionString(value) {
@@ -50,7 +147,53 @@
       );
     }
 
-    // GASへ認証を依頼
+    // JSONP通信
+    function requestGAS(parameters) {
+      return new Promise((resolve, reject) => {
+        const callbackName =
+          "attendanceCallback" + (++callbackCounter);
+
+        const params = new URLSearchParams(parameters);
+        params.set("callback", callbackName);
+        params.set("_", Date.now());
+
+        const script = document.createElement("script");
+        script.src = GAS_URL + "?" + params.toString();
+
+        let completed = false;
+
+        function cleanup() {
+          delete window[callbackName];
+          script.remove();
+          clearTimeout(timer);
+        }
+
+        window[callbackName] = function(data) {
+          if (completed) return;
+          completed = true;
+          cleanup();
+          resolve(data);
+        };
+
+        script.onerror = function() {
+          if (completed) return;
+          completed = true;
+          cleanup();
+          reject(new Error("通信に失敗しました。"));
+        };
+
+        const timer = setTimeout(() => {
+          if (completed) return;
+          completed = true;
+          cleanup();
+          reject(new Error("通信がタイムアウトしました。"));
+        }, 15000);
+
+        document.body.appendChild(script);
+      });
+    }
+
+    // 利用者認証
     async function authenticate(value, save) {
       if (authenticationPending) return;
 
@@ -60,106 +203,192 @@
       try {
         const hash = await hashRecognitionString(value);
 
-        const callbackName =
-          "attendanceCallback";
+        const data = await requestGAS({
+          action: "authenticate",
+          hash: hash
+        });
 
-        window[callbackName] = function(data) {
-          clearTimeout(timeoutId);
+        if (data.success) {
+          currentRecognitionString = value;
 
-          if (scriptElement) {
-            scriptElement.remove();
-            scriptElement = null;
+          if (save) {
+            localStorage.setItem("recognitionString", value);
           }
 
-          delete window[callbackName];
-          authenticationPending = false;
-
-          if (data.success) {
-            if (save) {
-              localStorage.setItem(
-                "recognitionString",
-                value
-              );
-            }
-
-            result.textContent =
-              "認証成功：番号 " + data.number;
-
-            authForm.style.display = "none";
-            message.textContent =
-              "認証が完了しました。";
-          } else {
-            localStorage.removeItem("recognitionString");
-            result.textContent =
-              "認証に失敗しました。認識文字列を確認してください。";
-            recognitionInput.value = "";
-          }
-        };
-
-        const url =
-          GAS_URL +
-          "?action=authenticate" +
-          "&hash=" + encodeURIComponent(hash) +
-          "&callback=" + callbackName +
-          "&_=" + Date.now();
-
-        scriptElement = document.createElement("script");
-        scriptElement.src = url;
-
-        scriptElement.onerror = function() {
-          clearTimeout(timeoutId);
-          delete window[callbackName];
-          authenticationPending = false;
+          result.textContent = "";
+          message.textContent = "QRコードを読み取ってください。";
+          showScreen(mainScreen);
+        } else {
+          localStorage.removeItem("recognitionString");
+          currentRecognitionString = "";
           result.textContent =
-            "サーバーとの通信に失敗しました。";
-          scriptElement.remove();
-          scriptElement = null;
-        };
-
-        document.body.appendChild(scriptElement);
-
-        timeoutId = setTimeout(function() {
-          if (authenticationPending) {
-            authenticationPending = false;
-            delete window[callbackName];
-
-            if (scriptElement) {
-              scriptElement.remove();
-              scriptElement = null;
-            }
-
-            result.textContent =
-              "認証がタイムアウトしました。もう一度お試しください。";
-          }
-        }, 15000);
+            "認証に失敗しました。認識文字列を確認してください。";
+          recognitionInput.value = "";
+        }
 
       } catch (error) {
+        result.textContent = error.message;
+      } finally {
         authenticationPending = false;
-        result.textContent =
-          "認証処理でエラーが発生しました。";
-        console.error(error);
       }
     }
 
-    authForm.addEventListener("submit", function(event) {
+    // 認証フォーム
+    authForm.addEventListener("submit", event => {
       event.preventDefault();
 
       const value = recognitionInput.value.trim();
+
       if (value) {
         authenticate(value, true);
       }
     });
 
-    // 起動時に保存済みの認識文字列を照合
-    window.addEventListener("load", function() {
+    // QR読み取り画面を開く
+    document.getElementById("openScannerButton")
+      .addEventListener("click", async () => {
+
+        if (!QR_LIBRARY_AVAILABLE) {
+          message.textContent =
+            "QRコード読み取り機能を読み込めませんでした。";
+          return;
+        }
+
+        currentQr = "";
+        qrChecking = false;
+        attendanceButton.disabled = true;
+        scannerMessage.textContent =
+          "QRコードを読み取ってください。";
+
+        showScreen(scannerScreen);
+
+        // 30秒タイマー
+        clearTimeout(scannerTimer);
+        scannerTimer = setTimeout(() => {
+          returnToMain("時間切れです。もう一度QRコードを読み込んでください。");
+        }, 30000);
+
+        try {
+          scanner = new Html5Qrcode("reader");
+
+          await scanner.start(
+            { facingMode: "environment" },
+            {
+              fps: 10,
+              qrbox: { width: 250, height: 250 }
+            },
+            onQrSuccess,
+            () => {}
+          );
+
+          scannerRunning = true;
+
+        } catch (error) {
+          scannerMessage.textContent =
+            "カメラを起動できませんでした。カメラの使用を許可してください。";
+        }
+      });
+
+    // QRコードを読み取ったとき
+    async function onQrSuccess(decodedText) {
+      if (qrChecking || currentQr) return;
+
+      qrChecking = true;
+      scannerMessage.textContent = "QRコードを確認しています...";
+
+      try {
+        const data = await requestGAS({
+          action: "checkQr",
+          qr: decodedText
+        });
+
+        if (data.success) {
+          currentQr = decodedText;
+          scannerMessage.textContent =
+            "正しいQRコードです。出勤ボタンを押してください。";
+          attendanceButton.disabled = false;
+
+          await stopScanner();
+        } else {
+          scannerMessage.textContent =
+            "このQRコードは使用できません。";
+        }
+
+      } catch (error) {
+        scannerMessage.textContent = error.message;
+
+      } finally {
+        qrChecking = false;
+      }
+    }
+
+    // カメラ停止
+    async function stopScanner() {
+      if (scanner && scannerRunning) {
+        try {
+          await scanner.stop();
+          scanner.clear();
+        } catch (error) {
+          console.log(error);
+        }
+
+        scannerRunning = false;
+      }
+    }
+
+    // メイン画面に戻る
+    async function returnToMain(text) {
+      clearTimeout(scannerTimer);
+      await stopScanner();
+
+      currentQr = "";
+      attendanceButton.disabled = true;
+
+      message.textContent = text;
+      showScreen(mainScreen);
+    }
+
+    // 出勤記録
+    attendanceButton.addEventListener("click", async () => {
+      if (!currentQr || !currentRecognitionString) return;
+
+      attendanceButton.disabled = true;
+      scannerMessage.textContent = "出勤を記録しています...";
+
+      try {
+        const hash =
+          await hashRecognitionString(currentRecognitionString);
+
+        const data = await requestGAS({
+          action: "recordAttendance",
+          qr: currentQr,
+          hash: hash
+        });
+
+        if (data.success) {
+          await returnToMain("出勤を記録しました。");
+        } else {
+          scannerMessage.textContent =
+            data.message || "記録できませんでした。";
+          attendanceButton.disabled = false;
+        }
+
+      } catch (error) {
+        scannerMessage.textContent = error.message;
+        attendanceButton.disabled = false;
+      }
+    });
+
+    // 起動時の自動認証
+    window.addEventListener("load", () => {
       const saved =
         localStorage.getItem("recognitionString");
 
       if (saved) {
-        recognitionInput.value = saved;
         authenticate(saved, false);
       }
     });
   </script>
+
 </body>
 </html>
