@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>出勤記録アプリ</title>
+  <title>出席記録アプリ</title>
 
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
@@ -57,7 +57,7 @@
 
   <!-- 認証画面 -->
   <section id="authScreen" class="screen active">
-    <h1>出勤記録アプリ</h1>
+    <h1>出席記録アプリ</h1>
     <p id="authMessage">認識文字列を入力してください。</p>
 
     <form id="authForm">
@@ -76,7 +76,7 @@
 
   <!-- メイン画面 -->
   <section id="mainScreen" class="screen">
-    <h1>出勤記録アプリ</h1>
+    <h1>出席記録アプリ</h1>
     <p id="message">QRコードを読み取ってください。</p>
     <button id="openScannerButton">
       QRコード読み取り画面へ
@@ -94,7 +94,7 @@
     </p>
 
     <button id="attendanceButton" disabled>
-      出勤する
+      出席する
     </button>
 
     <p>30秒以内に読み取ってください。</p>
@@ -305,7 +305,7 @@
         if (data.success) {
           currentQr = decodedText;
           scannerMessage.textContent =
-            "正しいQRコードです。出勤ボタンを押してください。";
+            "正しいQRコードです。出席ボタンを押してください。";
           attendanceButton.disabled = false;
 
           await stopScanner();
@@ -348,12 +348,12 @@
       showScreen(mainScreen);
     }
 
-    // 出勤記録
+    // 出席記録
     attendanceButton.addEventListener("click", async () => {
       if (!currentQr || !currentRecognitionString) return;
 
       attendanceButton.disabled = true;
-      scannerMessage.textContent = "出勤を記録しています...";
+      scannerMessage.textContent = "出席を記録しています...";
 
       try {
         const hash =
@@ -366,7 +366,7 @@
         });
 
         if (data.success) {
-          await returnToMain("出勤を記録しました。");
+          await returnToMain("出席を記録しました。");
         } else {
           scannerMessage.textContent =
             data.message || "記録できませんでした。";
