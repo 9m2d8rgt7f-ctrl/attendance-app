@@ -7,44 +7,122 @@
   <title>認証方式の検証</title>
 </head>
 <body>
-  <h2>GitHub Pages・GAS間の通信検証</h2>
+  <h2>GitHub Pages・GAS認証検証</h2>
 
-  <button id="testButton">GASとの通信を開始</button>
+  <p>
+    認識文字列を入力してください。
+  </p>
 
-  <p id="status">まだ通信していません。</p>
+  <input
+    type="password"
+    id="recognitionString"
+    placeholder="認識文字列"
+  >
+
+  <button id="testButton">認証する</button>
+
+  <p id="status">未認証</p>
 
   <script>
     const GAS_URL =
       "https://script.google.com/a/macros/neg.edu.pref.shizuoka.jp/s/AKfycbz3PLry8t8NCCjOAMgkzARjuJZ206CjNg40XFd6qNPLBtCljDthGn5q_22joibtJUGo7g/exec?action=authTest";
 
     let testWindow = null;
+    let waitingForReady = false;
+    let authenticationHash = null;
 
-    document.getElementById("testButton").addEventListener("click", function() {
+    // SHA-256でハッシュ化
+    async function hashRecognitionString(value) {
+      const data = new TextEncoder().encode(value.trim());
+      const digest = await crypto.subtle.digest("SHA-256", data);
+
+      const bytes = new Uint8Array(digest);
+      let binary = "";
+
+      bytes.forEach(byte => {
+        binary += String.fromCharCode(byte);
+      });
+
+      return btoa(binary);
+    }
+
+    // GASからのメッセージを受信
+    window.addEventListener("message", function(event) {
+      if (!testWindow || event.source !== testWindow) {
+        return;
+      }
+
+      if (!event.data) {
+        return;
+      }
+
+      // GAS画面の準備完了
+      if (event.data.type === "AUTH_TEST_READY") {
+        if (!waitingForReady) return;
+
+        waitingForReady = false;
+
+        testWindow.postMessage(
+          {
+            type: "AUTH_TEST_REQUEST",
+            hash: authenticationHash
+          },
+          "*"
+        );
+
+        document.getElementById("status").textContent =
+          "GASで認証を確認しています...";
+
+        return;
+      }
+
+      // 認証結果
+      if (event.data.type === "AUTH_TEST_RESULT") {
+        const result = event.data.result;
+
+        if (result.success) {
+          document.getElementById("status").textContent =
+            "認証成功：番号 " + result.number;
+        } else {
+          document.getElementById("status").textContent =
+            result.message;
+        }
+
+        authenticationHash = null;
+        testWindow = null;
+      }
+    });
+
+    // 認証ボタン
+    document.getElementById("testButton").addEventListener("click", async function() {
+      const value =
+        document.getElementById("recognitionString").value;
+
+      if (!value.trim()) {
+        document.getElementById("status").textContent =
+          "認識文字列を入力してください。";
+        return;
+      }
+
       document.getElementById("status").textContent =
-        "GASの画面を開いています...";
+        "認識文字列を処理しています...";
 
-      // ボタン操作中に別ウィンドウを開く
+      authenticationHash = await hashRecognitionString(value);
+
+      // ユーザー操作中に別ウィンドウを開く
       testWindow = window.open(GAS_URL, "_blank");
 
       if (!testWindow) {
         document.getElementById("status").textContent =
-          "別ウィンドウを開けませんでした。ポップアップ設定を確認してください。";
+          "別ウィンドウを開けませんでした。";
+        authenticationHash = null;
         return;
       }
 
-      // GASからの結果を受信
-      window.addEventListener("message", function(event) {
-        if (event.source !== testWindow) {
-          return;
-        }
+      waitingForReady = true;
 
-        if (!event.data || event.data.type !== "AUTH_TEST_RESULT") {
-          return;
-        }
-
-        document.getElementById("status").textContent =
-          "GitHub Pagesで結果を受信しました：" + event.data.result;
-      });
+      document.getElementById("status").textContent =
+        "GAS画面の準備を待っています...";
     });
   </script>
 </body>
