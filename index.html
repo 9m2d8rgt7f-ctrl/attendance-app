@@ -8,7 +8,6 @@
 </head>
 <body>
   <h1>出勤記録アプリ</h1>
-
   <p id="message">認識文字列を入力してください。</p>
 
   <form id="authForm">
@@ -24,42 +23,121 @@
 
   <p id="result"></p>
 
-  <iframe
-    name="gasFrame"
-    id="gasFrame"
-    style="display:none"
-  ></iframe>
-
-  <form
-    id="gasForm"
-    method="POST"
-    target="gasFrame"
-    action="https://script.google.com/a/macros/neg.edu.pref.shizuoka.jp/s/AKfycbyg84RARz7LBq-3hRfV_J10E6S-mcF6oMsWoZSBb_Jb-hqXAteWmD6WuUE571biPPz9tw/exec"
-  >
-    <input type="hidden" name="action" value="authenticate">
-    <input type="hidden" name="recognitionString" id="gasRecognitionString">
-  </form>
-
   <script>
-    const recognitionInput = document.getElementById("recognitionString");
-    const authForm = document.getElementById("authForm");
-    const gasForm = document.getElementById("gasForm");
-    const gasFrame = document.getElementById("gasFrame");
-    const result = document.getElementById("result");
+    const GAS_URL =
+      "https://script.google.com/a/macros/neg.edu.pref.shizuoka.jp/s/AKfycbyg84RARz7LBq-3hRfV_J10E6S-mcF6oMsWoZSBb_Jb-hqXAteWmD6WuUE571biPPz9tw/exec";
+
+    const recognitionInput =
+      document.getElementById("recognitionString");
+    const authForm =
+      document.getElementById("authForm");
+    const result =
+      document.getElementById("result");
+    const message =
+      document.getElementById("message");
 
     let authenticationPending = false;
+    let scriptElement = null;
+    let timeoutId = null;
 
-    function authenticate(value, save) {
+    // SHA-256でハッシュ化
+    async function hashRecognitionString(value) {
+      const data = new TextEncoder().encode(value.trim());
+      const digest = await crypto.subtle.digest("SHA-256", data);
+
+      return btoa(
+        String.fromCharCode(...new Uint8Array(digest))
+      );
+    }
+
+    // GASへ認証を依頼
+    async function authenticate(value, save) {
       if (authenticationPending) return;
 
       authenticationPending = true;
       result.textContent = "認証中です...";
 
-      document.getElementById("gasRecognitionString").value = value;
-      gasForm.requestSubmit();
+      try {
+        const hash = await hashRecognitionString(value);
 
-      if (save) {
-        localStorage.setItem("recognitionString", value);
+        const callbackName =
+          "attendanceCallback";
+
+        window[callbackName] = function(data) {
+          clearTimeout(timeoutId);
+
+          if (scriptElement) {
+            scriptElement.remove();
+            scriptElement = null;
+          }
+
+          delete window[callbackName];
+          authenticationPending = false;
+
+          if (data.success) {
+            if (save) {
+              localStorage.setItem(
+                "recognitionString",
+                value
+              );
+            }
+
+            result.textContent =
+              "認証成功：番号 " + data.number;
+
+            authForm.style.display = "none";
+            message.textContent =
+              "認証が完了しました。";
+          } else {
+            localStorage.removeItem("recognitionString");
+            result.textContent =
+              "認証に失敗しました。認識文字列を確認してください。";
+            recognitionInput.value = "";
+          }
+        };
+
+        const url =
+          GAS_URL +
+          "?action=authenticate" +
+          "&hash=" + encodeURIComponent(hash) +
+          "&callback=" + callbackName +
+          "&_=" + Date.now();
+
+        scriptElement = document.createElement("script");
+        scriptElement.src = url;
+
+        scriptElement.onerror = function() {
+          clearTimeout(timeoutId);
+          delete window[callbackName];
+          authenticationPending = false;
+          result.textContent =
+            "サーバーとの通信に失敗しました。";
+          scriptElement.remove();
+          scriptElement = null;
+        };
+
+        document.body.appendChild(scriptElement);
+
+        timeoutId = setTimeout(function() {
+          if (authenticationPending) {
+            authenticationPending = false;
+            delete window[callbackName];
+
+            if (scriptElement) {
+              scriptElement.remove();
+              scriptElement = null;
+            }
+
+            result.textContent =
+              "認証がタイムアウトしました。もう一度お試しください。";
+          }
+        }, 15000);
+
+      } catch (error) {
+        authenticationPending = false;
+        result.textContent =
+          "認証処理でエラーが発生しました。";
+        console.error(error);
       }
     }
 
@@ -67,35 +145,15 @@
       event.preventDefault();
 
       const value = recognitionInput.value.trim();
-
       if (value) {
         authenticate(value, true);
       }
     });
 
-    window.addEventListener("message", function(event) {
-      if (event.origin !== "https://script.google.com") return;
-
-      const data = event.data;
-
-      if (!data || data.type !== "attendance-auth") return;
-
-      authenticationPending = false;
-
-      if (data.success) {
-        result.textContent = "認証成功：番号 " + data.number;
-        authForm.style.display = "none";
-        document.getElementById("message").textContent =
-          "認証が完了しました。";
-      } else {
-        result.textContent = "認証に失敗しました。認識文字列を確認してください。";
-        localStorage.removeItem("recognitionString");
-        recognitionInput.value = "";
-      }
-    });
-
+    // 起動時に保存済みの認識文字列を照合
     window.addEventListener("load", function() {
-      const saved = localStorage.getItem("recognitionString");
+      const saved =
+        localStorage.getItem("recognitionString");
 
       if (saved) {
         recognitionInput.value = saved;
