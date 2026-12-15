@@ -1,0 +1,138 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GAS経由通信テスト</title>
+</head>
+<body>
+  <h2>GAS経由通信テスト</h2>
+
+  <button id="testButton">通信テストを開始</button>
+  <p id="status">待機中です。</p>
+  <pre id="detail"></pre>
+
+  <script>
+    const GAS_URL =
+      "https://script.google.com/a/macros/neg.edu.pref.shizuoka.jp/s/AKfycbz3PLry8t8NCCjOAMgkzARjuJZ206CjNg40XFd6qNPLBtCljDthGn5q_22joibtJUGo7g/exec?action=authTest";
+
+    const CALLBACK_URL =
+      "https://9m2d8rgt7f-ctrl.github.io/attendance-app/auth-callback.html";
+
+    const status = document.getElementById("status");
+    const detail = document.getElementById("detail");
+
+    let requestId = null;
+    let resultTimer = null;
+
+    function showDetail(message) {
+      detail.textContent += message + "\n";
+    }
+
+    function checkResult() {
+      const saved = localStorage.getItem(
+        "attendance_auth_result"
+      );
+
+      if (!saved) return;
+
+      showDetail("保存データを検出しました。");
+
+      try {
+        const result = JSON.parse(saved);
+
+        showDetail(
+          "受信した要求ID：" + result.requestId
+        );
+        showDetail(
+          "今回の要求ID：" + requestId
+        );
+
+        if (result.requestId !== requestId) {
+          showDetail("要求IDが一致しません。");
+          return;
+        }
+
+        clearInterval(resultTimer);
+        resultTimer = null;
+
+        localStorage.removeItem("attendance_auth_result");
+
+        status.textContent =
+          "結果受信成功：番号 " + result.number;
+
+      } catch (error) {
+        status.textContent =
+          "結果の読み取りに失敗しました。";
+
+        showDetail(error.message);
+      }
+    }
+
+    document.getElementById("testButton")
+      .addEventListener("click", function() {
+
+        if (resultTimer) {
+          clearInterval(resultTimer);
+          resultTimer = null;
+        }
+
+        localStorage.removeItem("attendance_auth_result");
+
+        detail.textContent = "";
+        requestId = crypto.randomUUID();
+
+        const callbackUrl =
+          CALLBACK_URL +
+          "#requestId=" +
+          encodeURIComponent(requestId);
+
+        const targetUrl =
+          GAS_URL +
+          "&requestId=" +
+          encodeURIComponent(requestId) +
+          "&callbackUrl=" +
+          encodeURIComponent(callbackUrl);
+
+        showDetail("要求ID：" + requestId);
+        showDetail("戻り先：" + callbackUrl);
+        showDetail("GASを開きます。");
+
+        status.textContent = "GAS画面を開いています...";
+
+        const testWindow = window.open(
+          targetUrl,
+          "_blank"
+        );
+
+        if (!testWindow) {
+          status.textContent =
+            "別ウィンドウを開けませんでした。";
+          return;
+        }
+
+        resultTimer = setInterval(checkResult, 500);
+
+        setTimeout(function() {
+          if (resultTimer) {
+            clearInterval(resultTimer);
+            resultTimer = null;
+
+            status.textContent =
+              "結果を受信できませんでした。";
+
+            const saved = localStorage.getItem(
+              "attendance_auth_result"
+            );
+
+            showDetail(
+              "タイムアウト時の保存データ：" +
+              (saved || "なし")
+            );
+          }
+        }, 20000);
+      });
+  </script>
+</body>
+</html>
