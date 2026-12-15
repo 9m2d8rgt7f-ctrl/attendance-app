@@ -36,17 +36,6 @@
       margin: 20px auto;
     }
 
-    button {
-      font-size: 18px;
-      padding: 14px 24px;
-      margin: 12px;
-      border: none;
-      border-radius: 8px;
-      background: #1976d2;
-      color: white;
-      cursor: pointer;
-    }
-
     #message {
       margin: 16px;
       min-height: 24px;
@@ -99,15 +88,12 @@
 
     <div class="form-container">
       <iframe
+        id="attendanceForm"
         src="https://docs.google.com/forms/d/e/1FAIpQLSfFJ3isPWwLzcEAvPxqFiKAmvZycUXRDvqHFygz3i0IvQvtAw/viewform?embedded=true"
         title="出席確認フォーム">
         読み込んでいます…
       </iframe>
     </div>
-
-    <button onclick="backToQR()">
-      QR読み取り画面に戻る
-    </button>
 
   </section>
 
@@ -115,6 +101,10 @@
   <script>
     // QRコードの正解文字列
     const QR_SECRET = "Ayasii-QR-Wo-Yomikomuna";
+
+    // GoogleフォームのURL
+    const FORM_URL =
+      "https://docs.google.com/forms/d/e/1FAIpQLSfFJ3isPWwLzcEAvPxqFiKAmvZycUXRDvqHFygz3i0IvQvtAw/viewform?embedded=true";
 
     // 画面2の表示時間（秒）
     const SCREEN2_TIME = 30;
@@ -169,6 +159,9 @@
         html5QrCode.clear();
         scannerRunning = false;
       }
+
+      // Googleフォームを最初の状態に戻す
+      document.getElementById("attendanceForm").src = FORM_URL;
 
       // 画面2へ移動
       document.getElementById("screen1").classList.remove("active");
