@@ -4,27 +4,186 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Googleフォーム埋め込みテスト</title>
+  <title>出席記録アプリ</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
   <style>
     body {
       font-family: sans-serif;
-      margin: 20px;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+      background: #f7f7f7;
     }
+
+    h1 {
+      font-size: 24px;
+      margin-bottom: 24px;
+    }
+
+    .screen {
+      display: none;
+    }
+
+    .screen.active {
+      display: block;
+    }
+
+    #reader {
+      width: 100%;
+      max-width: 500px;
+      margin: 20px auto;
+    }
+
+    button {
+      font-size: 18px;
+      padding: 14px 24px;
+      margin: 12px;
+      border: none;
+      border-radius: 8px;
+      background: #1976d2;
+      color: white;
+      cursor: pointer;
+    }
+
+    button:active {
+      opacity: 0.7;
+    }
+
+    #message {
+      margin: 16px;
+      min-height: 24px;
+    }
+
     iframe {
       width: 100%;
-      height: 400px;
+      height: 500px;
       border: none;
+      background: white;
+    }
+
+    .form-container {
+      width: 100%;
+      max-width: 700px;
+      margin: 0 auto;
+      background: white;
     }
   </style>
 </head>
-<body>
-  <h1>Googleフォーム埋め込みテスト</h1>
 
-  <iframe
-    src="https://docs.google.com/forms/d/e/1FAIpQLSfFJ3isPWwLzcEAvPxqFiKAmvZycUXRDvqHFygz3i0IvQvtAw/viewform?embedded=true"
-    title="出席確認フォーム">
-    読み込んでいます…
-  </iframe>
+<body>
+
+  <!-- 画面1：QRコード読み取り -->
+  <section id="screen1" class="screen active">
+
+    <h1>出席記録アプリ</h1>
+
+    <p>QRコードを読み取ってください。</p>
+
+    <div id="reader"></div>
+
+    <p id="message"></p>
+
+  </section>
+
+
+  <!-- 画面2：Googleフォーム -->
+  <section id="screen2" class="screen">
+
+    <h1>出席確認</h1>
+
+    <div class="form-container">
+      <iframe
+        src="https://docs.google.com/forms/d/e/1FAIpQLSfFJ3isPWwLzcEAvPxqFiKAmvZycUXRDvqHFygz3i0IvQvtAw/viewform?embedded=true"
+        title="出席確認フォーム">
+        読み込んでいます…
+      </iframe>
+    </div>
+
+    <button onclick="backToQR()">
+      QR読み取り画面に戻る
+    </button>
+
+  </section>
+
+
+  <script>
+    // QRコードの正解文字列
+    const QR_SECRET = "Ayasii-QR-Wo-Yomikomuna";
+
+    let html5QrCode = null;
+    let scannerRunning = false;
+
+    // 画面1：QR読み取り開始
+    async function startScanner() {
+
+      document.getElementById("message").textContent =
+        "カメラを起動しています…";
+
+      html5QrCode = new Html5Qrcode("reader");
+
+      try {
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 }
+          },
+          onScanSuccess,
+          () => {}
+        );
+
+        scannerRunning = true;
+
+        document.getElementById("message").textContent =
+          "QRコードを読み取ってください。";
+
+      } catch (error) {
+
+        document.getElementById("message").textContent =
+          "カメラを起動できません。カメラの使用を許可してください。";
+
+      }
+    }
+
+
+    // QRコード読み取り成功時
+    async function onScanSuccess(decodedText) {
+
+      // 正解文字列と一致しなければ何もしない
+      if (decodedText !== QR_SECRET) {
+        return;
+      }
+
+      // カメラを停止
+      if (scannerRunning) {
+        await html5QrCode.stop();
+        html5QrCode.clear();
+        scannerRunning = false;
+      }
+
+      // 画面2へ移動
+      document.getElementById("screen1").classList.remove("active");
+      document.getElementById("screen2").classList.add("active");
+    }
+
+
+    // 画面2から画面1へ戻る
+    async function backToQR() {
+
+      document.getElementById("screen2").classList.remove("active");
+      document.getElementById("screen1").classList.add("active");
+
+      // QR読み取りを再開
+      await startScanner();
+    }
+
+
+    // アプリ起動時にカメラを開始
+    window.addEventListener("load", startScanner);
+
+  </script>
 
 </body>
 </html>
