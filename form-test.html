@@ -100,7 +100,37 @@
 
   <script>
     // QRコードの正解文字列
-    const QR_SECRET = "Ayasii-QR-Wo-Yomikomuna";
+    let QR_SECRET = "";
+
+    // QRコードの正解文字列を外部ファイルから読み込む
+    async function loadQRSecret() {
+
+      try {
+        const response = await fetch("./qr-secret.txt", {
+          cache: "no-store"
+        });
+
+        if (!response.ok) {
+          throw new Error("QR設定ファイルを読み込めません。");
+        }
+
+        QR_SECRET = (await response.text()).trim();
+
+        if (!QR_SECRET) {
+          throw new Error("QR設定ファイルが空です。");
+        }
+
+        return true;
+
+      } catch (error) {
+
+        document.getElementById("message").textContent =
+          "QRコードの設定を読み込めませんでした。ページを再読み込みしてください。";
+
+        return false;
+      }
+    }
+
 
     // GoogleフォームのURL
     const FORM_URL =
@@ -113,6 +143,7 @@
     let scannerRunning = false;
     let countdownTimer = null;
     let remainingTime = SCREEN2_TIME;
+
 
     // 画面1：QR読み取り開始
     async function startScanner() {
@@ -216,8 +247,16 @@
     }
 
 
-    // アプリ起動時にカメラを開始
-    window.addEventListener("load", startScanner);
+    // アプリ起動時の処理
+    window.addEventListener("load", async () => {
+
+      const loaded = await loadQRSecret();
+
+      if (loaded) {
+        await startScanner();
+      }
+
+    });
 
   </script>
 
