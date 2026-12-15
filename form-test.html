@@ -47,10 +47,6 @@
       cursor: pointer;
     }
 
-    button:active {
-      opacity: 0.7;
-    }
-
     #message {
       margin: 16px;
       min-height: 24px;
@@ -68,6 +64,12 @@
       max-width: 700px;
       margin: 0 auto;
       background: white;
+    }
+
+    #countdown {
+      font-size: 16px;
+      margin: 12px;
+      color: #555;
     }
   </style>
 </head>
@@ -93,6 +95,8 @@
 
     <h1>出席確認</h1>
 
+    <p id="countdown">残り30秒</p>
+
     <div class="form-container">
       <iframe
         src="https://docs.google.com/forms/d/e/1FAIpQLSfFJ3isPWwLzcEAvPxqFiKAmvZycUXRDvqHFygz3i0IvQvtAw/viewform?embedded=true"
@@ -112,8 +116,13 @@
     // QRコードの正解文字列
     const QR_SECRET = "Ayasii-QR-Wo-Yomikomuna";
 
+    // 画面2の表示時間（秒）
+    const SCREEN2_TIME = 30;
+
     let html5QrCode = null;
     let scannerRunning = false;
+    let countdownTimer = null;
+    let remainingTime = SCREEN2_TIME;
 
     // 画面1：QR読み取り開始
     async function startScanner() {
@@ -151,12 +160,10 @@
     // QRコード読み取り成功時
     async function onScanSuccess(decodedText) {
 
-      // 正解文字列と一致しなければ何もしない
       if (decodedText !== QR_SECRET) {
         return;
       }
 
-      // カメラを停止
       if (scannerRunning) {
         await html5QrCode.stop();
         html5QrCode.clear();
@@ -166,16 +173,52 @@
       // 画面2へ移動
       document.getElementById("screen1").classList.remove("active");
       document.getElementById("screen2").classList.add("active");
+
+      // 30秒カウント開始
+      startCountdown();
+    }
+
+
+    // 30秒カウント開始
+    function startCountdown() {
+
+      clearInterval(countdownTimer);
+
+      remainingTime = SCREEN2_TIME;
+      updateCountdown();
+
+      countdownTimer = setInterval(() => {
+
+        remainingTime--;
+        updateCountdown();
+
+        if (remainingTime <= 0) {
+          backToQR();
+        }
+
+      }, 1000);
+    }
+
+
+    // 残り時間表示
+    function updateCountdown() {
+      document.getElementById("countdown").textContent =
+        "残り" + remainingTime + "秒";
     }
 
 
     // 画面2から画面1へ戻る
     async function backToQR() {
 
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+
       document.getElementById("screen2").classList.remove("active");
       document.getElementById("screen1").classList.add("active");
 
-      // QR読み取りを再開
+      document.getElementById("message").textContent =
+        "もう一度QRコードを読み込んでください。";
+
       await startScanner();
     }
 
